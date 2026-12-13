@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>비상호출 관리 화면</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { max-width: 1100px; margin: 0 auto; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+    .qr-box { border: 1px solid #d0d7e2; border-radius: 10px; padding: 12px; text-align: center; background: #fff; }
+    .qr-box img { width: 180px; height: 180px; image-rendering: pixelated; }
+    .qr-box .url { font-size: 13px; word-break: break-all; margin: 6px 0; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #e8eefc; color: #1d4ed8; }
+    .tag.wifi { background: #e6f6ec; color: #136c34; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { border-bottom: 1px solid #e3e7ee; padding: 8px 6px; text-align: left; vertical-align: middle; }
+    th { background: #f4f6f9; }
+    .on { color: #136c34; font-weight: 600; }
+    .off { color: #8a94a3; }
+    .row-btns button { margin-right: 6px; }
+    .small { font-size: 13px; color: #555; }
+    .call-live { border: 2px solid #c62828; background: #fdecea; border-radius: 10px; padding: 12px; margin-bottom: 8px; }
+    .flash-bg { animation: fl 1s infinite; }
+    @keyframes fl { 50% { background: #c62828; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <h1>비상호출 관리 화면</h1>
+    <span id="status" class="status">연결 중</span>
+  </header>
+  <main>
+    <section class="card">
+      <h2>지금 호출</h2>
+      <div id="calls"><p class="small">진행 중인 호출이 없습니다.</p></div>
+      <div id="call-btns" class="row-btns"></div>
+    </section>
+
+    <section class="card">
+      <h2>접속 주소 — 휴대폰·태블릿은 QR을 찍으세요</h2>
+      <p class="small">휴대폰·태블릿은 카메라로 QR을 찍고, 컴퓨터는 크롬·엣지 주소창에 주소를 넣습니다. 「인터넷」 QR은 학교 와이파이·데이터(5G) 어디서나 열립니다.</p>
+      <div id="links" class="grid"></div>
+    </section>
+
+    <section class="card">
+      <h2>승인 대기</h2>
+      <label class="check"><input id="approval" type="checkbox"> 새 기기는 이 화면에서 승인해야 쓸 수 있게 하기</label>
+      <div id="pending"><p class="small">승인을 기다리는 기기가 없습니다.</p></div>
+    </section>
+
+    <section class="card">
+      <h2>접속한 기기</h2>
+      <p class="small">최근에 연결 신호를 보낸 기기는 「연결됨」입니다. 휴대폰 화면이 꺼지면 「끊김」으로 바뀌고, 그동안은 알람을 받지 못합니다.</p>
+      <div id="devices"></div>
+    </section>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+  <script src="config.js"></script>
+  <script src="relay.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
