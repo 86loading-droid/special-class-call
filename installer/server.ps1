@@ -1,4 +1,4 @@
-﻿# 특수학급 비상호출 중계 서버 v7.1 (Windows 기본 PowerShell 사용, 별도 설치 없음)
+﻿# 특수학급 비상호출 중계 서버 v7.2 (Windows 기본 PowerShell 사용, 별도 설치 없음)
 # 학교 내부망(10., 192.168., 172.16~31.)에서 온 요청만 받습니다.
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -9,8 +9,27 @@ $CallTtlMs = 10 * 60 * 1000
 
 $Sessions = @{}
 $Calls = @{}
-$SessionFile = Join-Path $Root 'sessions.json'
-$LinkFile = Join-Path $Root 'links.json'
+# v7.2: 입장 기기·우리 반 연결은 프로그램 폴더 밖(모든 사용자 공용 폴더)에 저장
+#  → 바탕화면의 [비상호출] 폴더를 지우고 다시 설치해도 휴대폰이 다시 입장할 필요 없음
+function Test-Writable([string]$dir) {
+    try {
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null }
+        $t = Join-Path $dir ('.w' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        [IO.File]::WriteAllText($t, 'ok'); Remove-Item $t -Force; return $true
+    } catch { return $false }
+}
+$DataDir = $null
+foreach ($cand in @($(if ($env:ProgramData) { Join-Path $env:ProgramData '특수학급비상호출' }), $(if ($env:APPDATA) { Join-Path $env:APPDATA '특수학급비상호출' }), $Root)) {
+    if ($cand -and (Test-Writable $cand)) { $DataDir = $cand; break }
+}
+if (-not $DataDir) { $DataDir = $Root }
+$SessionFile = Join-Path $DataDir 'sessions.json'
+$LinkFile = Join-Path $DataDir 'links.json'
+# 예전 판이 프로그램 폴더에 남긴 기록이 있으면 한 번 옮겨 옴
+foreach ($n in @('sessions.json', 'links.json')) {
+    $old = Join-Path $Root $n; $new = Join-Path $DataDir $n
+    if ($DataDir -ne $Root -and (Test-Path $old) -and -not (Test-Path $new)) { try { Copy-Item $old $new -ErrorAction Stop } catch {} }
+}
 $Links = New-Object 'System.Collections.Generic.HashSet[string]'
 $OnlineMs = 60 * 1000              # 이 시간 안에 신호가 있으면 「연결됨」
 $ListMs = 12 * 60 * 60 * 1000      # 우리 반 연결 목록에 보이는 기간(마지막 신호 뒤 12시간)
@@ -129,8 +148,26 @@ function Member-View($s) {
     return @{ members = $list; links = $mine }
 }
 
+# v7.2: 화면 파일을 시작할 때 미리 읽어 둠 → 서버가 켜진 채 폴더가 지워져도 새로 들어오는 사람에게 화면을 보여 줌
+$StaticCache = @{}
+try {
+    $pubBase = [IO.Path]::GetFullPath($PublicDir)
+    foreach ($f in @(Get-ChildItem -Path $PublicDir -File -Recurse -ErrorAction Stop)) {
+        $relKey = $f.FullName.Substring($pubBase.Length).TrimStart('\', '/').Replace('\', '/').ToLowerInvariant()
+        $StaticCache[$relKey] = [IO.File]::ReadAllBytes($f.FullName)
+    }
+} catch {}
+
 function Serve-Static($res, [string]$urlPath) {
     $rel = if ($urlPath -eq '/') { 'index.html' } else { [Uri]::UnescapeDataString($urlPath.TrimStart('/')) }
+    $key = $rel.Replace('\', '/').ToLowerInvariant()
+    if ($StaticCache.ContainsKey($key)) {
+        $ext0 = [IO.Path]::GetExtension($key)
+        $types0 = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'application/javascript; charset=utf-8'; '.css' = 'text/css; charset=utf-8'; '.json' = 'application/json; charset=utf-8'; '.txt' = 'text/plain; charset=utf-8' }
+        $t0 = $types0[$ext0]; if (-not $t0) { $t0 = 'application/octet-stream' }
+        Send-Bytes $res 200 $StaticCache[$key] $t0
+        return
+    }
     $full = [IO.Path]::GetFullPath((Join-Path $PublicDir $rel))
     $base = [IO.Path]::GetFullPath($PublicDir).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
     if (-not $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { Send-Json $res 400 @{ error = '잘못된 요청입니다.' }; return }
@@ -302,7 +339,7 @@ foreach ($n in $nets) {
 }
 
 Write-Host ''
-Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7.1, 학교 와이파이 전용) ==='
+Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7.2, 학교 와이파이 전용) ==='
 Write-Host '이 창을 닫으면 호출이 멈춥니다. 수업이 있는 동안 열어 두십시오.'
 Write-Host ''
 if ($schools.Count -eq 0) {
@@ -319,6 +356,7 @@ if ($schools.Count -eq 0) {
 }
 Write-Host ''
 Write-Host '관리자 승인은 없습니다. 링크를 받아 학교 와이파이로 들어온 사람은 바로 씁니다.'
+Write-Host ('입장 기기·우리 반 연결 기록 위치: ' + $DataDir)
 Write-Host ('링크 나누기 화면(QR): http://localhost:' + $Port + '/share.html')
 try { Start-Process ('http://localhost:' + $Port + '/share.html') } catch {}
 Write-Host ''

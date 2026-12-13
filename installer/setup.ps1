@@ -1,4 +1,4 @@
-﻿# 특수학급 비상호출 설치 v7 (처음 설치와 다시 설치 모두 이 파일 하나로, 관리자 권한 필요)
+﻿# 특수학급 비상호출 설치 v7.2 (처음 설치와 다시 설치 모두 이 파일 하나로, 관리자 권한 필요)
 # 0) 이전 설치 정리  1) 학교망 접속 허용  2) 방화벽 허용(학교망 주소만)  3) 학교 이름(코드는 자동)  4) 바탕화면 바로가기
 # v7: 학교 와이파이(같은 학교망) 전용. 인터넷 중계·외부 접속 없음, 관리자 승인 없음
 $ErrorActionPreference = 'Continue'
@@ -47,7 +47,7 @@ trap {
 }
 
 Write-Host ''
-Write-Host '=== 특수학급 비상호출 설치 (v7.1, 학교 와이파이 전용) ==='
+Write-Host '=== 특수학급 비상호출 설치 (v7.2, 학교 와이파이 전용) ==='
 Write-Host ''
 
 # ---------- 0. 이전 설치 정리 ----------
@@ -95,11 +95,23 @@ if ($fwDone) { Write-Host '      완료' }
 
 # ---------- 3. 학교 정보 ----------
 Write-Host '[3/4] 학교 정보'
-$cfgDir = if ($env:APPDATA) { Join-Path $env:APPDATA '특수학급비상호출' } else { Join-Path $HOME '.scc' }
-New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null
+# v7.2: 학교 정보와 입장 기록을 모든 사용자 공용 폴더(ProgramData)에 둠
+#  → 바탕화면 폴더를 지우거나, 관리자 계정·선생님 계정이 달라도 같은 학교 코드와 입장 기록을 씀
+$userDir = if ($env:APPDATA) { Join-Path $env:APPDATA '특수학급비상호출' } else { Join-Path $HOME '.scc' }
+$cfgDir = if ($env:ProgramData) { Join-Path $env:ProgramData '특수학급비상호출' } else { $userDir }
+try { New-Item -ItemType Directory -Path $cfgDir -Force -ErrorAction Stop | Out-Null } catch { $cfgDir = $userDir; New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null }
+# 서버 창은 선생님 계정으로도 켜지므로 일반 사용자도 기록을 쓸 수 있게 허용(Users 그룹 수정 권한)
+try { icacls $cfgDir /grant '*S-1-5-32-545:(OI)(CI)M' 2>&1 | Out-Null } catch {}
 $cfgFile = Join-Path $cfgDir '설정.json'
 $cfg = $null
-if (Test-Path $cfgFile) { try { $cfg = Get-Content $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $cfg = $null } }
+foreach ($cf in @($cfgFile, (Join-Path $userDir '설정.json'))) {
+    if (-not $cfg -and (Test-Path $cf)) { try { $cfg = Get-Content $cf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $cfg = $null } }
+}
+# 예전 판이 프로그램 폴더에 남긴 입장 기록이 있으면 공용 폴더로 옮김
+foreach ($n in @('sessions.json', 'links.json')) {
+    $o = Join-Path $Root $n; $d = Join-Path $cfgDir $n
+    if ((Test-Path $o) -and -not (Test-Path $d)) { Copy-Item $o $d -ErrorAction SilentlyContinue }
+}
 $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 function New-Code([int]$n) { -join (1..$n | ForEach-Object { $alphabet[(Get-Random -Maximum $alphabet.Length)] }) }
 function New-Key { -join (1..32 | ForEach-Object { 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[(Get-Random -Maximum 56)] }) }
@@ -142,5 +154,6 @@ Write-Host '설치가 끝났습니다. 이제 서버가 켜지고 [링크 나누
 Write-Host '휴대폰·태블릿을 학교 와이파이에 연결하고 QR을 찍어 이름과 교실을 적으면 바로 쓸 수 있습니다(관리자 승인 없음).'
 Write-Host '같은 반 선생님·보조인력은 각자 화면의 [우리 반 연결]에서 서로 체크합니다.'
 Write-Host '다음부터는 바탕화면의 [비상호출 시작]을 더블클릭하세요.'
+Write-Host '이 [비상호출] 폴더를 지우면 [비상호출 시작]이 열리지 않습니다. 지웠다면 압축을 다시 풀고 설치하기.bat을 실행하세요(학교 코드·입장 기록은 그대로).'
 try { Start-Process -FilePath (Join-Path $Root '시작하기.bat') -WorkingDirectory $Root } catch {}
 Pause-Close 0
