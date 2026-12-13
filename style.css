@@ -38,3 +38,10 @@ button:disabled { opacity:.45; cursor:not-allowed; }
 .sent-box p { margin: 0; font-weight: 700; font-size: 15px; line-height: 1.35; }
 .sent-box button { font-size: 16px; padding: 8px 18px; border-radius: 8px; border: 0; background: #c62828; color: #fff; font-weight: 700; }
 @keyframes sentflash { 50% { background: #ffd2d2; border-color: #ff8a80; } }
+
+/* 호출 버튼 두 개: 모두 / 우리반 제외 */
+.call-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.call-row .call-button { font-size:28px; line-height:1.2; min-height:150px; }
+.call-row .call-button small { font-size:17px; font-weight:700; }
+.call-button.others { background:#9a3412; }
+.blocked { background:#fff7ed; border:2px solid #9a3412; }

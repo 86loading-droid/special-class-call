@@ -16,7 +16,7 @@
   <main>
     <section id="join-panel" class="card">
       <h2>입장</h2>
-      <p class="hint">관리 컴퓨터 화면의 QR로 들어오면 학교 코드는 자동으로 들어갑니다. 이름과 교실만 적고 [입장]을 누르세요.</p>
+      <p class="hint">학교 와이파이에 연결한 뒤, 관리 컴퓨터 화면의 QR로 들어오세요. 학교 코드는 자동으로 들어갑니다. 이름과 교실만 적고 [입장]을 누르세요.</p>
       <label>학교 코드 <input id="school-code" autocapitalize="characters" placeholder="예: ABC123"></label>
       <label>이름 <input id="user-name" autocomplete="name"></label>
       <label>역할
@@ -35,9 +35,12 @@
       <p id="who" class="hint"></p>
       <p id="pending-note" class="error hidden">관리 컴퓨터에서 승인하면 바로 쓸 수 있습니다. 이 화면을 열어 두세요.</p>
       <p id="sound-unlock" class="hint hidden">화면을 한 번 눌러 주세요. 그래야 호출이 왔을 때 소리가 납니다.</p>
-      <button id="call-btn" class="call-button" aria-label="비상 호출">비상 호출</button>
-      <button id="drill-btn" class="secondary">모의 훈련 호출</button>
-      <p class="hint">누르면 같은 학교에 접속한 다른 기기에 알람이 울립니다. 누른 이 기기는 소리 없이 작은 상자만 깜빡이며, [확인]을 누르면 꺼집니다.</p>
+      <div class="call-row">
+        <button id="call-all-btn" class="call-button" aria-label="모든 기기에 비상 호출">모두<br><small>비상 호출</small></button>
+        <button id="call-others-btn" class="call-button others" aria-label="우리 반을 뺀 기기에 비상 호출">우리반 제외<br><small>비상 호출</small></button>
+      </div>
+      <button id="drill-btn" class="secondary">모의 훈련 호출 (모두)</button>
+      <p class="hint">[모두]는 입장한 모든 기기에 알람이 울립니다. [우리반 제외]는 같은 교실로 입장한 기기(우리 반 보조인력 휴대폰 등)에는 울리지 않습니다. 학생 옆에서 경보음이 나면 행동이 더 격상될 수 있을 때 씁니다. 누른 이 기기는 소리 없이 작은 상자만 깜빡이며, [확인]을 누르면 꺼집니다.</p>
       <div id="log" class="log" aria-live="polite"></div>
     </section>
 
@@ -53,7 +56,7 @@
       <label class="check"><input id="visual-on" type="checkbox" checked> 화면 깜빡임(시각 경고) 켜기</label>
       <label class="check"><input id="sound-on" type="checkbox" checked> 소리(청각 경고) 켜기</label>
       <label class="check"><input id="keep-awake" type="checkbox" checked> 화면 꺼짐 방지 (켜 두면 화면이 꺼지지 않아 호출 알람이 바로 울립니다)</label>
-      <p class="hint">알람은 같은 학교에 입장한 모든 기기(특수교사, 보조인력, 관리자)에 울립니다. 휴대폰은 화면이 꺼지면 브라우저가 멈출 수 있으므로, 이 옵션을 켜 두고 화면을 켠 상태로 두세요. 안드로이드 크롬은 이 옵션으로 화면을 켜 둘 수 있고, 아이폰 사파리는 화면 꺼짐 방지가 지원되지 않을 수 있습니다.</p>
+      <p class="hint">알람은 링크를 받아 입장하고 관리 컴퓨터에서 승인된 기기에 울립니다. 휴대폰은 화면이 꺼지면 브라우저가 멈출 수 있으므로, 이 옵션을 켜 두고 화면을 켠 상태로 두세요. 안드로이드 크롬은 이 옵션으로 화면을 켜 둘 수 있고, 아이폰 사파리는 화면 꺼짐 방지가 지원되지 않을 수 있습니다.</p>
       <button id="test-alarm" class="secondary">알람 미리 듣기</button>
     </section>
   </main>
@@ -71,8 +74,6 @@
     <button id="sent-ack" type="button">확인</button>
   </div>
 
-  <script src="config.js"></script>
-  <script src="relay.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

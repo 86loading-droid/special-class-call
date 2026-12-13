@@ -1,11 +1,19 @@
 (function () {
   "use strict";
-  // 두 가지 방식을 같은 화면으로 씁니다.
-  //  인터넷 중계: https 주소(GitHub Pages)로 열었을 때 — 학교 와이파이·랜선·5G 어디서나
-  //  학교망 직접: 학교 중계 컴퓨터 주소(http://학교망IP:8080)로 열었을 때
+  // 학교 와이파이(같은 학교망) 전용. 학교 중계 컴퓨터 주소(http://학교망IP:8080)로 열었을 때만 동작합니다.
+  // 인터넷 중계(GitHub Pages·Firebase) 방식은 2026-12-13 교수님 지시로 쓰지 않습니다(5G·외부인 접속 차단).
   const $ = (id) => document.getElementById(id);
-  const RELAY = location.protocol === "https:" && !!window.Relay;
-  const KEY = RELAY ? "scc-session-relay" : "scc-session";
+  const KEY = "scc-session";
+  // 같은 학교망 주소인지: 사설 주소(10.x, 172.16~31.x, 192.168.x)나 이 컴퓨터(localhost)
+  function isSchoolNet(h) {
+    if (h === "localhost" || h === "127.0.0.1") return true;
+    const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h); if (!m) return false;
+    const a = +m[1], b = +m[2];
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  const ALLOWED = location.protocol === "http:" && isSchoolNet(location.hostname);
+  // 교실 이름 비교: 띄어쓰기·대소문자 차이는 같은 교실로 봄
+  const sameRoom = (x, y) => String(x || "").replace(/\s+/g, "").toLowerCase() === String(y || "").replace(/\s+/g, "").toLowerCase();
   const POLL_MS = 1500;
   const TTL = (window.SCC && window.SCC.callTtlMs) || 600000;
   const state = { myCalls: new Set(), sentId: null, session: null, activeCallId: null, lastSeenCallId: null, ackedIds: new Set(), repeatTimer: null, pollTimer: null, audioCtx: null, stops: [], beat: null };
@@ -70,14 +78,16 @@
     if (c.id === state.lastSeenCallId) return;
     state.lastSeenCallId = c.id;
     if (c.at && Date.now() - c.at > TTL) return;
+    // [우리반 제외] 호출: 보낸 교실과 같은 교실로 입장한 기기는 소리·진동·깜빡임 없이 넘어감
+    if (c.scope === "others" && state.session && sameRoom(c.room, state.session.room)) { log("우리반 제외 호출이라 이 기기는 울리지 않았습니다"); return; }
     state.activeCallId = c.id;
-    showAlarm(c.room + " 비상 호출", c.by + "(" + c.role + ") · " + new Date(c.at || Date.now()).toLocaleTimeString("ko-KR"), c.drill);
+    showAlarm(c.room + (c.scope === "others" ? " 비상 호출 (우리반 제외)" : " 비상 호출"), c.by + "(" + c.role + ") · " + new Date(c.at || Date.now()).toLocaleTimeString("ko-KR"), c.drill);
     log((c.drill ? "훈련 " : "") + c.room + " 호출 수신");
     playSound(); startRepeat(c.id);
   }
   function setPending(on) {
     $("pending-note").classList.toggle("hidden", !on);
-    $("call-btn").disabled = on; $("drill-btn").disabled = on;
+    $("call-all-btn").disabled = on; $("call-others-btn").disabled = on; $("drill-btn").disabled = on;
     if (on) setStatus("관리 컴퓨터 승인 대기");
   }
   function deviceKind() {
@@ -95,50 +105,7 @@
     setTimeout(() => location.reload(), 1500);
   }
 
-  // ---------- 방식 1: 인터넷 중계 ----------
-  const R = {
-    async join(f) {
-      const code = f.schoolCode.trim().toUpperCase();
-      if (!/^[A-Z0-9]{6,12}$/.test(code)) throw new Error("학교 코드가 맞지 않습니다.");
-      await Relay.token();
-      const school = await Relay.req("GET", "scc/schools/" + code);
-      if (!school) throw new Error("학교 코드가 맞지 않습니다.");
-      const uid = Relay.uid();
-      const approved = school.approval === false;
-      await Relay.req("PUT", "scc/members/" + code + "/" + uid, { name: f.name, role: f.role, room: f.room, device: deviceKind(), approved, joinedAt: Relay.TS, lastSeen: Relay.TS });
-      return { mode: "relay", schoolCode: code, schoolName: school.name, name: f.name, role: f.role, room: f.room, uid, approved };
-    },
-    start() {
-      const s = state.session; const base = "scc/members/" + s.schoolCode + "/" + s.uid;
-      let callsOn = false;
-      state.stops.push(Relay.listen(base, (m, why) => {
-        if (!m) { if (why !== "cancel") forget("관리 컴퓨터에서 내보냈습니다. 다시 입장해 주세요"); return; }
-        setPending(m.approved !== true);
-        if (m.approved === true && !callsOn) {
-          callsOn = true;
-          state.stops.push(Relay.listen("scc/calls/" + s.schoolCode, (c) => { if (c) onCall(c); }, (st) => setStatus(s.schoolName + " · " + st)));
-        }
-      }, (st) => { if (!callsOn) setStatus(st === "연결됨" ? "관리 컴퓨터 승인 대기" : st); }));
-      const beat = () => Relay.req("PATCH", base, { lastSeen: Relay.TS }).catch(() => {});
-      beat(); state.beat = setInterval(beat, 30000);
-    },
-    async call(drill) {
-      const s = state.session; const id = Math.random().toString(36).slice(2, 14);
-      state.myCalls.add(id);
-      await Relay.req("PUT", "scc/calls/" + s.schoolCode, { id, room: s.room, by: s.name, role: s.role, at: Relay.TS, drill: !!drill });
-      return id;
-    },
-    async ack(id) {
-      const s = state.session;
-      const c = await Relay.req("GET", "scc/calls/" + s.schoolCode);
-      if (!c || c.id !== id) throw new Error("이미 끝난 호출입니다.");
-      await Relay.req("PUT", "scc/calls/" + s.schoolCode + "/acked/" + s.uid, s.name + " / " + s.room);
-      const c2 = await Relay.req("GET", "scc/calls/" + s.schoolCode + "/acked");
-      return Object.keys(c2 || {}).length;
-    }
-  };
-
-  // ---------- 방식 2: 학교망 직접(중계 컴퓨터) ----------
+  // ---------- 학교망 직접(중계 컴퓨터) ----------
   async function post(path, body) {
     const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, token: state.session && state.session.token }) });
     const data = await r.json().catch(() => ({}));
@@ -164,10 +131,10 @@
       };
       poll(); state.pollTimer = setInterval(poll, POLL_MS);
     },
-    async call(drill) { const r = await post("/api/call", { drill: !!drill }); if (!r.ok) throw new Error(r.data.error || r.status); state.myCalls.add(r.data.id); return r.data.id; },
+    async call(drill, scope) { const r = await post("/api/call", { drill: !!drill, scope: scope === "others" ? "others" : "all" }); if (!r.ok) throw new Error(r.data.error || r.status); state.myCalls.add(r.data.id); return r.data.id; },
     async ack(id) { const r = await post("/api/ack", { callId: id }); if (!r.ok) throw new Error(r.data.error || r.status); return r.data.ackedCount; }
   };
-  const T = RELAY ? R : L;
+  const T = L;
 
   function showMain() {
     $("join-panel").classList.add("hidden");
@@ -193,8 +160,8 @@
       $("join-error").classList.remove("hidden");
     } finally { $("join-btn").disabled = false; }
   }
-  async function sendCall(drill) {
-    try { const id = await T.call(drill); state.myCalls.add(id); showSent({ id, drill, acked: {} }); state.lastSeenCallId = id; log((drill ? "모의 훈련 " : "") + "호출을 보냈습니다"); }
+  async function sendCall(drill, scope) {
+    try { const id = await T.call(drill, scope); state.myCalls.add(id); showSent({ id, drill, acked: {} }); state.lastSeenCallId = id; log((drill ? "모의 훈련 " : "") + (scope === "others" ? "우리반 제외 " : "모두에게 ") + "호출을 보냈습니다"); }
     catch (e) { log("호출 실패: " + e.message); }
   }
   async function ack() {
@@ -208,13 +175,21 @@
   }
 
   $("join-btn").addEventListener("click", join);
-  $("call-btn").addEventListener("click", () => sendCall(false));
-  $("drill-btn").addEventListener("click", () => sendCall(true));
+  $("call-all-btn").addEventListener("click", () => sendCall(false, "all"));
+  $("call-others-btn").addEventListener("click", () => sendCall(false, "others"));
+  $("drill-btn").addEventListener("click", () => sendCall(true, "all"));
   $("ack-btn").addEventListener("click", ack);
   $("sent-ack").addEventListener("click", () => { if (state.sentId) state.ackedIds.add(state.sentId); hideSent(); log("보낸 호출 표시를 껐습니다"); });
   $("test-alarm").addEventListener("click", playSound);
 
   // ---------- 시작 ----------
+  if (!ALLOWED) {
+    // 학교망 밖(인터넷 주소, 5G 등)에서 연 경우: 입장 자체를 막음
+    $("join-panel").classList.add("blocked");
+    $("join-panel").innerHTML = "<h2>학교 와이파이에서만 쓸 수 있습니다</h2><p class=\"hint\">이 호출은 외부인이 들어오지 못하게 학교 안 같은 망에서만 열립니다. 휴대폰의 5G·LTE를 끄고 학교 와이파이에 연결한 뒤, 관리 컴퓨터 화면의 QR이나 선생님께 받은 링크(http://학교망 주소:8080)로 다시 들어오세요.</p>";
+    setStatus("학교망 밖");
+    return;
+  }
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { saved = null; }
   if (saved) {
