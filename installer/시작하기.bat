@@ -1,6 +1,6 @@
 @echo off
-chcp 65001 >nul
-title íŠ¹ìˆ˜í•™ê¸‰ ë¹„ìƒí˜¸ì¶œ ì„œë²„
+rem v7.1: chcp 65001 »èÁ¦. À©µµ ÄÜ¼Ö UTF-8 ¹ö±×·Î ÇÑ±Û ³¡ºÎºĞÀÌ ¹İº¹ Ãâ·ÂµÇ´Â Çö»ó ¹æÁö. ÀÌ ÆÄÀÏÀº CP949(ÇÑ±¹¾î À©µµ ±âº»)·Î ÀúÀå
+title Æ¯¼öÇĞ±Ş ºñ»óÈ£Ãâ ¼­¹ö
 cd /d "%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0server.ps1"
 pause

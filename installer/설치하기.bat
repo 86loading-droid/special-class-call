@@ -1,5 +1,5 @@
 @echo off
-chcp 65001 >nul
-title íŠ¹ìˆ˜í•™ê¸‰ ë¹„ìƒí˜¸ì¶œ ì„¤ì¹˜
+rem v7.1: chcp 65001 »èÁ¦. À©µµ ÄÜ¼Ö UTF-8 ¹ö±×·Î ÇÑ±Û ³¡ºÎºÐÀÌ ¹Ýº¹ Ãâ·ÂµÇ°í ÇÑ±Û ÀÔ·ÂÀÌ ±úÁö´Â Çö»ó ¹æÁö. ÀÌ ÆÄÀÏÀº CP949(ÇÑ±¹¾î À©µµ ±âº»)·Î ÀúÀå
+title Æ¯¼öÇÐ±Þ ºñ»óÈ£Ãâ ¼³Ä¡
 cd /d "%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1"

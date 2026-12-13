@@ -1,4 +1,4 @@
-﻿# 특수학급 비상호출 중계 서버 v7 (Windows 기본 PowerShell 사용, 별도 설치 없음)
+﻿# 특수학급 비상호출 중계 서버 v7.1 (Windows 기본 PowerShell 사용, 별도 설치 없음)
 # 학교 내부망(10., 192.168., 172.16~31.)에서 온 요청만 받습니다.
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -302,7 +302,7 @@ foreach ($n in $nets) {
 }
 
 Write-Host ''
-Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7, 학교 와이파이 전용) ==='
+Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7.1, 학교 와이파이 전용) ==='
 Write-Host '이 창을 닫으면 호출이 멈춥니다. 수업이 있는 동안 열어 두십시오.'
 Write-Host ''
 if ($schools.Count -eq 0) {
