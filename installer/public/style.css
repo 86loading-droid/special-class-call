@@ -9,7 +9,8 @@ main { max-width:640px; margin:0 auto; padding:16px; display:grid; gap:16px; }
 .card h2 { margin:0; font-size:20px; }
 .hint { color:var(--muted); font-size:15px; margin:0; }
 label { display:grid; gap:6px; font-weight:600; }
-label.check { display:flex; align-items:center; gap:8px; font-weight:500; }
+label.check { display:flex; align-items:flex-start; gap:10px; font-weight:500; }
+input[type="checkbox"] { width:22px; min-width:22px; height:22px; margin:2px 0 0; padding:0; flex:none; accent-color:var(--blue); }
 input, select { font-size:18px; padding:10px; border:1px solid #cbd5e1; border-radius:10px; width:100%; }
 button { font-size:18px; padding:12px 16px; border:0; border-radius:12px; cursor:pointer; min-height:48px; }
 button.primary { background:var(--blue); color:#fff; }
@@ -27,3 +28,30 @@ button.secondary { background:#e5e7eb; color:var(--text); }
 .ack { background:#fff; color:var(--red); font-size:28px; font-weight:800; min-height:96px; padding:20px 32px; border-radius:20px; }
 @media (prefers-reduced-motion: reduce) { .alarm.flash { animation:none; } }
 .error { color:#b91c1c; font-weight:600; margin:0; }
+button:disabled { opacity:.45; cursor:not-allowed; }
+
+/* 내가 보낸 호출: 작은 네모 상자만 깜빡임(소리 없음) */
+.sent-box { position: fixed; right: 16px; bottom: 16px; width: 150px; height: 150px; z-index: 50;
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px;
+  border: 4px solid #c62828; border-radius: 12px; background: #fff; color: #1c1c1c; text-align: center;
+  padding: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.25); animation: sentflash 1s infinite; }
+.sent-box p { margin: 0; font-weight: 700; font-size: 15px; line-height: 1.35; }
+.sent-box button { font-size: 16px; padding: 8px 18px; border-radius: 8px; border: 0; background: #c62828; color: #fff; font-weight: 700; }
+@keyframes sentflash { 50% { background: #ffd2d2; border-color: #ff8a80; } }
+
+/* 호출 버튼 두 개: 모두 / 우리반 제외 */
+.call-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.call-row .call-button { font-size:28px; line-height:1.2; min-height:150px; }
+.call-row .call-button small { font-size:17px; font-weight:700; }
+.call-button.others { background:#9a3412; }
+.blocked { background:#fff7ed; border:2px solid #9a3412; }
+
+/* 우리 반 연결 */
+.member-list { display:grid; gap:8px; }
+.member { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid #e5e7eb; border-radius:10px; font-weight:500; }
+.member.linked { background:#fff7ed; border-color:#fdba74; }
+.member .who { flex:1; }
+.member .tag { font-size:14px; color:#9a3412; font-weight:700; }
+.member .off { color:#9ca3af; font-size:14px; }
+.share-qr { width:200px; height:200px; image-rendering:pixelated; justify-self:center; }
+.share-link { font-size:14px; word-break:break-all; color:var(--muted); margin:0; text-align:center; }

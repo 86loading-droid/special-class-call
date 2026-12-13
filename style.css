@@ -45,3 +45,13 @@ button:disabled { opacity:.45; cursor:not-allowed; }
 .call-row .call-button small { font-size:17px; font-weight:700; }
 .call-button.others { background:#9a3412; }
 .blocked { background:#fff7ed; border:2px solid #9a3412; }
+
+/* 우리 반 연결 */
+.member-list { display:grid; gap:8px; }
+.member { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid #e5e7eb; border-radius:10px; font-weight:500; }
+.member.linked { background:#fff7ed; border-color:#fdba74; }
+.member .who { flex:1; }
+.member .tag { font-size:14px; color:#9a3412; font-weight:700; }
+.member .off { color:#9ca3af; font-size:14px; }
+.share-qr { width:200px; height:200px; image-rendering:pixelated; justify-self:center; }
+.share-link { font-size:14px; word-break:break-all; color:var(--muted); margin:0; text-align:center; }

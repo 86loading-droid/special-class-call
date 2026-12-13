@@ -16,7 +16,7 @@
   const sameRoom = (x, y) => String(x || "").replace(/\s+/g, "").toLowerCase() === String(y || "").replace(/\s+/g, "").toLowerCase();
   const POLL_MS = 1500;
   const TTL = (window.SCC && window.SCC.callTtlMs) || 600000;
-  const state = { myCalls: new Set(), sentId: null, session: null, activeCallId: null, lastSeenCallId: null, ackedIds: new Set(), repeatTimer: null, pollTimer: null, audioCtx: null, stops: [], beat: null };
+  const state = { links: new Set(), members: [], myCalls: new Set(), sentId: null, session: null, activeCallId: null, lastSeenCallId: null, ackedIds: new Set(), repeatTimer: null, pollTimer: null, audioCtx: null, stops: [], beat: null };
 
   function setStatus(t) { $("status").textContent = t; }
   function log(t) { const p = document.createElement("p"); p.textContent = new Date().toLocaleTimeString("ko-KR") + "  " + t; $("log").prepend(p); }
@@ -79,17 +79,41 @@
     state.lastSeenCallId = c.id;
     if (c.at && Date.now() - c.at > TTL) return;
     // [우리반 제외] 호출: 보낸 교실과 같은 교실로 입장한 기기는 소리·진동·깜빡임 없이 넘어감
-    if (c.scope === "others" && state.session && sameRoom(c.room, state.session.room)) { log("우리반 제외 호출이라 이 기기는 울리지 않았습니다"); return; }
+    if (c.scope === "others" && state.session && (sameRoom(c.room, state.session.room) || state.links.has(c.byId))) { log("우리반 제외 호출이라 이 기기는 울리지 않았습니다"); return; }
     state.activeCallId = c.id;
     showAlarm(c.room + (c.scope === "others" ? " 비상 호출 (우리반 제외)" : " 비상 호출"), c.by + "(" + c.role + ") · " + new Date(c.at || Date.now()).toLocaleTimeString("ko-KR"), c.drill);
     log((c.drill ? "훈련 " : "") + c.room + " 호출 수신");
     playSound(); startRepeat(c.id);
   }
-  function setPending(on) {
-    $("pending-note").classList.toggle("hidden", !on);
-    $("call-all-btn").disabled = on; $("call-others-btn").disabled = on; $("drill-btn").disabled = on;
-    if (on) setStatus("관리 컴퓨터 승인 대기");
+  // 관리자 승인 없이 입장 즉시 사용(2026-12-13 교수님 결정). 학교망 제한으로 외부인을 막음.
+  function setPending() {}
+
+  // ---------- 우리 반 연결: 각자 화면에서 체크, 한쪽이 체크하면 양쪽 연결 ----------
+  const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  let membersKey = "";
+  function renderMembers(members, links) {
+    state.members = members || []; state.links = new Set(links || []);
+    const key = JSON.stringify([state.members.map((m) => [m.id, m.name, m.role, m.room, m.online]), [...state.links].sort()]);
+    if (key === membersKey) return; membersKey = key;
+    const box = $("member-list");
+    if (!state.members.length) { box.innerHTML = '<p class="hint">지금 들어와 있는 다른 분이 없습니다.</p>'; return; }
+    box.innerHTML = state.members.map((m) => {
+      const room = sameRoom(m.room, state.session.room);
+      const on = room || state.links.has(m.id);
+      return '<label class="member' + (on ? " linked" : "") + '"><input type="checkbox" data-id="' + esc(m.id) + '"' + (on ? " checked" : "") + (room ? " disabled" : "") + '>' +
+        '<span class="who">' + esc(m.name) + " (" + esc(m.role) + ") · " + esc(m.room) + (m.online ? "" : ' <span class="off">연결 끊김</span>') + "</span>" +
+        (room ? '<span class="tag">같은 교실 이름</span>' : on ? '<span class="tag">우리 반</span>' : "") + "</label>";
+    }).join("");
   }
+  $("member-list").addEventListener("change", async (e) => {
+    const t = e.target; if (!t.dataset || !t.dataset.id) return;
+    try {
+      const r = await post("/api/link", { target: t.dataset.id, on: t.checked });
+      if (!r.ok) throw new Error(r.data.error || r.status);
+      renderMembers(r.data.members || state.members, r.data.links || []);
+      log(t.checked ? "우리 반으로 연결했습니다" : "우리 반 연결을 풀었습니다");
+    } catch (err) { t.checked = !t.checked; log("연결 실패: " + err.message); }
+  });
   function deviceKind() {
     const ua = navigator.userAgent;
     if (/iPad|Tablet|SM-T/.test(ua) || (/Android/.test(ua) && !/Mobile/.test(ua)) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "태블릿";
@@ -122,10 +146,10 @@
         if (!state.session) return;
         try {
           const r = await fetch("/api/state?token=" + encodeURIComponent(state.session.token), { cache: "no-store" });
-          if (r.status === 403) { const d = await r.json().catch(() => ({})); if (d.pending) { setPending(true); return; } }
           if (r.status === 401) return forget();
           const d = await r.json();
           setPending(false); setStatus(state.session.schoolName + " · 연결됨");
+          if (d.members) renderMembers(d.members, d.links);
           if (d.call) onCall(d.call);
         } catch (e) { setStatus("연결 끊김, 다시 연결 중"); }
       };
@@ -136,10 +160,19 @@
   };
   const T = L;
 
+  // 링크 나누기: 이 학교 입장 링크를 QR로(학교 와이파이에서만 열림)
+  function renderShare() {
+    const link = location.origin + "/?code=" + encodeURIComponent(state.session.schoolCode || "");
+    $("share-link").textContent = link;
+    try { const q = qrcode(0, "M"); q.addData(link); q.make(); $("share-qr").src = q.createDataURL(5, 2); } catch (e) {}
+  }
   function showMain() {
     $("join-panel").classList.add("hidden");
     $("call-panel").classList.remove("hidden");
     $("settings-panel").classList.remove("hidden");
+    $("class-panel").classList.remove("hidden");
+    $("share-panel").classList.remove("hidden");
+    renderShare();
     $("who").textContent = state.session.schoolName + " · " + state.session.room + " · " + state.session.name + " 님 (" + state.session.role + ")";
     keepAwake();
   }
@@ -153,7 +186,7 @@
       const s = await T.join(f);
       state.session = s;
       try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {}
-      ctx(); showMain(); setPending(s.approved === false); T.start();
+      ctx(); showMain(); T.start();
       log("입장: " + s.schoolName + " " + s.room);
     } catch (e) {
       $("join-error").textContent = e.message || "입장에 실패했습니다.";
@@ -181,6 +214,14 @@
   $("ack-btn").addEventListener("click", ack);
   $("sent-ack").addEventListener("click", () => { if (state.sentId) state.ackedIds.add(state.sentId); hideSent(); log("보낸 호출 표시를 껐습니다"); });
   $("test-alarm").addEventListener("click", playSound);
+  $("leave-btn").addEventListener("click", async () => {
+    if (!confirm("이 기기를 비상호출에서 내보낼까요? 다시 쓰려면 링크로 다시 입장하면 됩니다.")) return;
+    try { await post("/api/leave", {}); } catch (e) {}
+    forget("나갔습니다");
+  });
+  $("copy-link").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("share-link").textContent); log("링크를 복사했습니다"); } catch (e) { log("복사가 안 되면 링크를 길게 눌러 복사하세요"); }
+  });
 
   // ---------- 시작 ----------
   if (!ALLOWED) {
@@ -193,7 +234,7 @@
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { saved = null; }
   if (saved) {
-    state.session = saved; showMain(); setPending(saved.approved === false); T.start();
+    state.session = saved; showMain(); T.start();
     $("sound-unlock").classList.remove("hidden");
     const unlock = () => { try { const c = ctx(); if (c.state === "suspended") c.resume(); } catch (e) {} $("sound-unlock").classList.add("hidden"); document.removeEventListener("pointerdown", unlock); };
     document.addEventListener("pointerdown", unlock);

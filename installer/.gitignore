@@ -1,0 +1,13 @@
+schools.json
+node_modules/
+cloudflared.exe
+tunnel.log
+tunnel.pid
+설치기록.txt
+tunnel_*.log
+*.download
+차단화면.html
+외부접속_켜기.txt
+sessions.json
+settings.json
+links.json
