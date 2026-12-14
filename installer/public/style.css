@@ -20,8 +20,9 @@ button.secondary { background:#e5e7eb; color:var(--text); }
 .log { font-size:15px; color:var(--muted); max-height:200px; overflow:auto; }
 .hidden { display:none !important; }
 .alarm { position:fixed; inset:0; background:var(--red); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:24px; padding:24px; z-index:10; text-align:center; }
-.alarm.flash { animation: flash .6s steps(2, start) infinite; }
-@keyframes flash { to { background:#fff; color:var(--red); } }
+.alarm.flash { animation: flash 1s ease-in-out infinite; }
+/* 글자색은 그대로 두고 배경만 밝기를 바꿉니다(글자가 배경과 같은 색이 되어 사라지는 것을 막음) */
+@keyframes flash { 0%, 100% { background:var(--red); } 50% { background:#7f1d1d; } }
 .alarm-text p { margin:6px 0; }
 #alarm-title { font-size:42px; font-weight:900; }
 #alarm-detail { font-size:22px; }
