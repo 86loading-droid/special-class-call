@@ -1,4 +1,4 @@
-﻿# 특수학급 비상호출 중계 서버 v7.2 (Windows 기본 PowerShell 사용, 별도 설치 없음)
+﻿# 특수학급 비상호출 중계 서버 v7.3 (Windows 기본 PowerShell 사용, 별도 설치 없음)
 # 학교 내부망(10., 192.168., 172.16~31.)에서 온 요청만 받습니다.
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -9,6 +9,28 @@ $CallTtlMs = 10 * 60 * 1000
 
 $Sessions = @{}
 $Calls = @{}
+# v7.3: PowerShell이 시작됐다는 표시(시작 파일이 이 표시가 없으면 P03 진단 기록을 남김)
+if ($env:SCC_RUNID -and $env:TEMP) { try { [IO.File]::WriteAllText((Join-Path $env:TEMP ('scc_run_' + $env:SCC_RUNID + '.txt')), 'server') } catch {} }
+# v7.3: 진단 기록 — 진행 자동 저장, 접속 문제 집계, 실패 시 진단 기록 파일
+$DiagOk = $false
+try { . (Join-Path $Root 'diag.ps1'); $DiagOk = $true } catch { Write-Host '진단 도구(diag.ps1)를 읽지 못했습니다. 진단 기록 없이 계속합니다.' }
+function SLog([string]$step, [string]$result, [string]$code, [string]$msg) { if ($DiagOk) { Diag-Log '서버' $step $result $code $msg } }
+function SStep([string]$step, [string]$state) { if ($DiagOk) { Diag-Progress '서버' $step $state } }
+# 같은 문제가 계속 반복될 때 기록이 넘치지 않게 1분마다 묶어서 남김
+$DiagCount = @{}
+$script:DiagFlushAt = 0
+function Diag-Count([string]$code, [string]$key, [string]$msg) {
+    $k = $code + '|' + $key
+    if ($DiagCount.ContainsKey($k)) { $DiagCount[$k].n++ } else { $DiagCount[$k] = @{ code = $code; key = $key; msg = $msg; n = 1 } }
+}
+function Diag-Flush([bool]$force) {
+    $now = Now-Ms
+    if (-not $force -and $now -lt $script:DiagFlushAt) { return }
+    $script:DiagFlushAt = $now + 60000
+    foreach ($v in @($DiagCount.Values)) { SLog '접속' '집계' $v.code ($v.msg + ' · ' + $v.key + ' · ×' + $v.n) }
+    $DiagCount.Clear()
+}
+$script:BeatAt = 0
 # v7.2: 입장 기기·우리 반 연결은 프로그램 폴더 밖(모든 사용자 공용 폴더)에 저장
 #  → 바탕화면의 [비상호출] 폴더를 지우고 다시 설치해도 휴대폰이 다시 입장할 필요 없음
 function Test-Writable([string]$dir) {
@@ -23,6 +45,8 @@ foreach ($cand in @($(if ($env:ProgramData) { Join-Path $env:ProgramData '특수
     if ($cand -and (Test-Writable $cand)) { $DataDir = $cand; break }
 }
 if (-not $DataDir) { $DataDir = $Root }
+SStep '서버 시작' ('진행 · 기록 위치 ' + $DataDir)
+if ($DataDir -eq $Root) { SLog '서버 시작' '주의' 'P05' '공용·사용자 폴더에 쓸 수 없어 프로그램 폴더에 기록' }
 $SessionFile = Join-Path $DataDir 'sessions.json'
 $LinkFile = Join-Path $DataDir 'links.json'
 # 예전 판이 프로그램 폴더에 남긴 기록이 있으면 한 번 옮겨 옴
@@ -188,7 +212,8 @@ function Handle($ctx) {
     $ip = ([string]$req.RemoteEndPoint.Address.IPAddressToString) -replace '^::ffff:', ''
     # 학교망(사설 주소) 밖에서 온 요청은 모두 거부. 외부 접속 통로는 없음(v7)
     if (-not (Is-Private $ip)) {
-        Send-Json $res 403 @{ error = '학교 와이파이(학교망)에서만 접속할 수 있습니다.' }
+        Diag-Count 'A02' $ip '학교망 밖 주소 접속 거부'
+        Send-Json $res 403 @{ error = '학교 와이파이(학교망)에서만 접속할 수 있습니다.'; code = 'A02' }
         return
     }
     $method = $req.HttpMethod
@@ -211,7 +236,7 @@ function Handle($ctx) {
         $b = Read-Body $req
         $code = (Clean $b.schoolCode 12).ToUpper()
         $school = Get-Schools | Where-Object { $_.code -eq $code } | Select-Object -First 1
-        if (-not $school) { Send-Json $res 403 @{ error = '학교 코드가 맞지 않습니다.' }; return }
+        if (-not $school) { Diag-Count 'A04' $ip '학교 코드 틀림'; Send-Json $res 403 @{ error = '학교 코드가 맞지 않습니다. 새 QR·링크로 다시 들어오세요.'; code = 'A04' }; return }
         $name = Clean $b.name 20
         $room = Clean $b.room 30
         $role = Clean $b.role 20
@@ -222,13 +247,14 @@ function Handle($ctx) {
             device = (Device-Kind (Clean $b.device 10) ([string]$req.UserAgent)); ip = $ip; joinedAt = $now; lastSeen = $now }
         $Sessions[$token] = $s
         Save-Sessions
+        SLog '입장' '완료' '' ($s.device + ' · ' + $s.role + ' · ' + $ip)
         Send-Json $res 200 $s
         return
     }
 
     if ($method -eq 'GET' -and $path -eq '/api/state') {
         $s = Get-Session $req.QueryString['token']
-        if (-not $s) { Send-Json $res 401 @{ error = '다시 입장해 주세요.' }; return }
+        if (-not $s) { Diag-Count 'A05' $ip '입장 기록 없음'; Send-Json $res 401 @{ error = '다시 입장해 주세요.'; code = 'A05' }; return }
         $s.lastSeen = Now-Ms; $s.ip = $ip
         $call = $Calls[$s.schoolCode]
         if ($call -and ((Now-Ms) - [long]$call.at) -gt $CallTtlMs) { $Calls.Remove($s.schoolCode); $call = $null }
@@ -302,6 +328,20 @@ function Handle($ctx) {
         return
     }
 
+    # v7.3: 휴대폰이 겪은 접속 문제(다시 연결된 뒤 올려 줌)
+    if ($method -eq 'POST' -and $path -eq '/api/clientlog') {
+        $b = Read-Body $req
+        $kind = Device-Kind (Clean $b.device 10) ([string]$req.UserAgent)
+        $n = 0
+        foreach ($ev in @($b.events)) {
+            if ($n -ge 50) { break }
+            $c = Clean $ev.code 4
+            if ($c -in @('A03', 'A05', 'A06', 'A02')) { Diag-Count $c ('휴대폰 기록 · ' + $kind + ' · ' + $ip) (Clean $ev.msg 80); $n++ }
+        }
+        Send-Json $res 200 @{ ok = $true; got = $n }
+        return
+    }
+
     Send-Json $res 404 @{ error = '없는 주소입니다.' }
 }
 
@@ -319,6 +359,15 @@ try {
     Write-Host ''
     Write-Host '서버를 시작하지 못했습니다.'
     Write-Host ('오류: ' + $_.Exception.Message)
+    $startErr = $_.Exception.Message
+    $sc = if ($startErr -match '충돌|conflict|사용 중|in use|183|32') { 'P07' } elseif ($startErr -match '액세스|denied|거부|5\b') { 'P08' } else { 'P10' }
+    SLog '서버 시작' '실패' $sc $startErr
+    if ($DiagOk) {
+        $r = Diag-Report '서버' ('서버 시작 실패: ' + $startErr) $Root @($sc)
+        Write-Host ('진단 코드: ' + $r.Code)
+        Write-Host ('판정: ' + $r.Verdict)
+        if ($r.Path) { Write-Host ('진단 기록 파일을 만들었습니다: ' + $r.Path + ' — 이 파일을 보내 주세요.') }
+    }
     if ($_.Exception.Message -match '충돌|conflict|사용 중|in use|183|32') {
         Write-Host '이미 다른 [비상호출 서버] 창이 켜져 있습니다. 작업 표시줄에서 그 창을 찾아 쓰시거나, 닫고 다시 시작하세요.'
     } else {
@@ -333,13 +382,21 @@ $nets = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
     Sort-Object { if ($_.InterfaceAlias -match 'Wi-?Fi|무선|WLAN') { 0 } else { 1 } })
 $schools = Get-Schools
 $NetLinks = @()
+if ($nets.Count -eq 0) { SLog '서버 시작' '주의' 'N01' '학교망 주소 없음' }
+if ($DiagOk -and $script:DiagDirPath) {
+    $ipNow = (($nets | ForEach-Object { [string]$_.IPAddress }) | Sort-Object) -join ','
+    $ipFile = Join-Path $script:DiagDirPath '지난주소.txt'
+    $ipPrev = if (Test-Path $ipFile) { (Get-Content $ipFile -Raw -Encoding UTF8).Trim() } else { '' }
+    if ($ipPrev -and $ipNow -and $ipPrev -ne $ipNow) { SLog '서버 시작' '주의' 'N06' ('주소가 바뀜: 지난번 ' + $ipPrev + ' → 지금 ' + $ipNow) }
+    if ($ipNow) { try { [IO.File]::WriteAllText($ipFile, $ipNow, [Text.Encoding]::UTF8) } catch {} }
+}
 foreach ($n in $nets) {
     $kind = if ($n.InterfaceAlias -match 'Wi-?Fi|무선|WLAN') { '와이파이' } else { '유선' }
     $NetLinks += @{ kind = $kind; ip = [string]$n.IPAddress }
 }
 
 Write-Host ''
-Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7.2, 학교 와이파이 전용) ==='
+Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7.3, 학교 와이파이 전용) ==='
 Write-Host '이 창을 닫으면 호출이 멈춥니다. 수업이 있는 동안 열어 두십시오.'
 Write-Host ''
 if ($schools.Count -eq 0) {
@@ -357,6 +414,8 @@ if ($schools.Count -eq 0) {
 Write-Host ''
 Write-Host '관리자 승인은 없습니다. 링크를 받아 학교 와이파이로 들어온 사람은 바로 씁니다.'
 Write-Host ('입장 기기·우리 반 연결 기록 위치: ' + $DataDir)
+Write-Host '문제가 생기면 [비상호출] 폴더의 진단하기.bat을 실행해 진단 기록 파일을 보내 주세요(이 창은 닫지 않아도 됩니다).'
+SStep '서버 시작' ('완료 · 주소 ' + (($NetLinks | ForEach-Object { $_.kind + ' ' + $_.ip }) -join ', ') + ' · 입장 기록 ' + $Sessions.Count + '대')
 Write-Host ('링크 나누기 화면(QR): http://localhost:' + $Port + '/share.html')
 try { Start-Process ('http://localhost:' + $Port + '/share.html') } catch {}
 Write-Host ''
@@ -365,8 +424,15 @@ while ($listener.IsListening) {
     try {
         $ctx = $listener.GetContext()
         Handle $ctx
+        Diag-Flush $false
+        if ((Now-Ms) -gt $script:BeatAt) {
+            $script:BeatAt = (Now-Ms) + 600000
+            $on = @($Sessions.Values | Where-Object { ((Now-Ms) - [long]$_.lastSeen) -le $OnlineMs }).Count
+            SStep '가동 중' ('연결 기기 ' + $on + '대 · 입장 기록 ' + $Sessions.Count + '대')
+        }
     } catch {
         Write-Host ('요청 처리 중 오류: ' + $_.Exception.Message)
+        SLog '요청 처리' '오류' 'P13' ($_.Exception.Message + ' @ ' + $_.InvocationInfo.ScriptLineNumber + '행')
         try { Send-Json $ctx.Response 500 @{ error = '서버 오류가 났습니다.' } } catch {}
     }
 }

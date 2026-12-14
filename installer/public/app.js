@@ -19,6 +19,42 @@
   const state = { links: new Set(), members: [], myCalls: new Set(), sentId: null, session: null, activeCallId: null, lastSeenCallId: null, ackedIds: new Set(), repeatTimer: null, pollTimer: null, audioCtx: null, stops: [], beat: null };
 
   function setStatus(t) { $("status").textContent = t; }
+
+  // ---------- v7.3 진단 기록(이 기기) ----------
+  // A02 학교망 밖 주소로 거부 / A03 서버에 닿지 않음 / A04 학교 코드 틀림 / A05 입장 기록 없음 / A06 학교망 주소가 아닌 곳에서 엶
+  const DIAG_KEY = "scc-diag";
+  const DIAG_TEXT = { A02: "학교망 밖 주소(5G·LTE)로 접속해 거부됨", A03: "서버에 닿지 못함(다른 와이파이·기기끼리 차단·서버 꺼짐)", A04: "학교 코드가 맞지 않음", A05: "입장 기록이 없어 다시 입장", A06: "학교망 주소가 아닌 곳(인터넷 주소 등)에서 화면을 엶" };
+  function diagLoad() { try { return JSON.parse(localStorage.getItem(DIAG_KEY) || "null") || { recent: [], pending: [] }; } catch (e) { return { recent: [], pending: [] }; } }
+  function diagSave(d) { try { localStorage.setItem(DIAG_KEY, JSON.stringify(d)); } catch (e) {} }
+  function addDiag(code, msg) {
+    const d = diagLoad(), now = Date.now(), last = d.recent[d.recent.length - 1];
+    if (last && last.code === code && now - last.t < 60000) { last.n = (last.n || 1) + 1; last.t2 = now; }
+    else { d.recent.push({ t: now, code, msg: msg || DIAG_TEXT[code] || "", n: 1 }); d.pending.push({ t: now, code, msg: msg || DIAG_TEXT[code] || "" }); }
+    d.recent = d.recent.slice(-50); d.pending = d.pending.slice(-50); diagSave(d);
+  }
+  let diagSending = false;
+  async function diagUpload() {
+    const d = diagLoad(); if (!d.pending.length || diagSending) return;
+    diagSending = true;
+    try {
+      const r = await fetch("/api/clientlog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device: deviceKind(), events: d.pending }) });
+      if (r.ok) { const d2 = diagLoad(); d2.pending = []; diagSave(d2); }
+    } catch (e) {} finally { diagSending = false; }
+  }
+  function diagText() {
+    const d = diagLoad(), pad = (n) => String(n).padStart(2, "0");
+    const fmt = (t) => { const x = new Date(t); return x.getFullYear() + "-" + pad(x.getMonth() + 1) + "-" + pad(x.getDate()) + " " + pad(x.getHours()) + ":" + pad(x.getMinutes()) + ":" + pad(x.getSeconds()); };
+    const codes = [...new Set(d.recent.map((e) => e.code))];
+    const lines = ["===== 비상호출 휴대폰 진단 기록 (v7.3) =====", "만든 시각: " + fmt(Date.now()),
+      "기기: " + deviceKind() + " · 연 주소: " + location.protocol + "//" + location.host + " · 학교망 주소 여부: " + (ALLOWED ? "예" : "아니오"),
+      "입장: " + (state.session ? state.session.schoolName + " · " + state.session.room + " · " + state.session.role : "입장 전"),
+      "진단 코드: SCC73-PH:" + (codes.length ? codes.join(".") : "0"),
+      "  (A=접속 문제. 이 기기에서 본 문제만 적힙니다. 컴퓨터·전산망 문제는 서버 컴퓨터의 진단하기.bat으로 확인)", "",
+      "--- 최근 기록 ---"];
+    if (!d.recent.length) lines.push("  없음");
+    d.recent.slice(-30).forEach((e) => lines.push("  " + fmt(e.t) + " | " + e.code + " | " + (DIAG_TEXT[e.code] || e.msg) + (e.n > 1 ? " | ×" + e.n + (e.t2 ? " (마지막 " + fmt(e.t2) + ")" : "") : "")));
+    return lines.join("\n");
+  }
   function log(t) { const p = document.createElement("p"); p.textContent = new Date().toLocaleTimeString("ko-KR") + "  " + t; $("log").prepend(p); }
 
   // ---------- 소리 ----------
@@ -137,8 +173,10 @@
   }
   const L = {
     async join(f) {
-      const r = await post("/api/join", { ...f, device: deviceKind() });
-      if (!r.ok) throw new Error(r.data.error || "입장에 실패했습니다.");
+      let r;
+      try { r = await post("/api/join", { ...f, device: deviceKind() }); }
+      catch (e) { addDiag("A03"); throw new Error("서버에 닿지 않습니다 · A03 (같은 학교 와이파이인지 확인)"); }
+      if (!r.ok) { if (r.data.code) addDiag(r.data.code); throw new Error((r.data.error || "입장에 실패했습니다.") + (r.data.code ? " · " + r.data.code : "")); }
       return { mode: "local", ...r.data };
     },
     start() {
@@ -146,12 +184,14 @@
         if (!state.session) return;
         try {
           const r = await fetch("/api/state?token=" + encodeURIComponent(state.session.token), { cache: "no-store" });
-          if (r.status === 401) return forget();
+          if (r.status === 401) { addDiag("A05"); return forget("다시 입장해 주세요 · A05"); }
+          if (r.status === 403) { addDiag("A02"); setStatus("학교망 밖 · A02 (휴대폰 데이터를 끄고 학교 와이파이에 연결)"); return; }
           const d = await r.json();
           setPending(false); setStatus(state.session.schoolName + " · 연결됨");
+          diagUpload();
           if (d.members) renderMembers(d.members, d.links);
           if (d.call) onCall(d.call);
-        } catch (e) { setStatus("연결 끊김, 다시 연결 중"); }
+        } catch (e) { addDiag("A03"); setStatus("연결 끊김, 다시 연결 중 · A03"); }
       };
       poll(); state.pollTimer = setInterval(poll, POLL_MS);
     },
@@ -214,6 +254,8 @@
   $("ack-btn").addEventListener("click", ack);
   $("sent-ack").addEventListener("click", () => { if (state.sentId) state.ackedIds.add(state.sentId); hideSent(); log("보낸 호출 표시를 껐습니다"); });
   $("test-alarm").addEventListener("click", playSound);
+  $("diag-btn").addEventListener("click", () => { $("diag-text").textContent = diagText(); $("diag-box").classList.toggle("hidden"); });
+  $("diag-copy").addEventListener("click", async () => { try { await navigator.clipboard.writeText(diagText()); log("진단 기록을 복사했습니다"); } catch (e) { log("복사가 안 되면 글자를 길게 눌러 복사하세요"); } });
   $("leave-btn").addEventListener("click", async () => {
     if (!confirm("이 기기를 비상호출에서 내보낼까요? 다시 쓰려면 링크로 다시 입장하면 됩니다.")) return;
     try { await post("/api/leave", {}); } catch (e) {}
@@ -228,7 +270,9 @@
     // 학교망 밖(인터넷 주소, 5G 등)에서 연 경우: 입장 자체를 막음
     $("join-panel").classList.add("blocked");
     $("join-panel").innerHTML = "<h2>학교 와이파이에서만 쓸 수 있습니다</h2><p class=\"hint\">이 호출은 외부인이 들어오지 못하게 학교 안 같은 망에서만 열립니다. 휴대폰의 5G·LTE를 끄고 학교 와이파이에 연결한 뒤, 관리 컴퓨터 화면의 QR이나 선생님께 받은 링크(http://학교망 주소:8080)로 다시 들어오세요.</p>";
-    setStatus("학교망 밖");
+    addDiag("A06");
+    $("join-panel").innerHTML += "<p class=\"hint\">진단 코드 A06 — 열린 주소: " + esc(location.protocol + "//" + location.host) + "</p>";
+    setStatus("학교망 밖 · A06");
     return;
   }
   let saved = null;
