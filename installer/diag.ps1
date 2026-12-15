@@ -5,7 +5,7 @@
 #  3) 진단 기록 파일: 실패하면 자동으로, 또는 진단하기.bat으로 바탕화면에 「비상호출_진단기록_날짜.txt」를 만듦
 #     이 파일 하나만 보면 컴퓨터 문제·전산망 문제·접속 문제를 가를 수 있게 함
 
-$DiagVersion = '7.4'
+$DiagVersion = '7.5'
 $DiagPort = 8080
 
 function Diag-Dir {
@@ -230,7 +230,7 @@ function Diag-Report([string]$src, [string]$reason, [string]$root, [string[]]$ex
     foreach ($c in @($extraCodes)) { if ($c -and $hits -notcontains $c) { $hits += $c } }
     $hits = @($hits | Sort-Object { @($DiagCodes.Keys).IndexOf($_) })
     $e = @($hits | Where-Object { $DiagCodes[$_][1] -eq '오류' }); $w = @($hits | Where-Object { $DiagCodes[$_][1] -eq '주의' }); $i = @($hits | Where-Object { $DiagCodes[$_][1] -eq '참고' })
-    $codeLine = 'SCC74-E:' + $(if ($e.Count) { $e -join '.' } else { '0' }) + '-W:' + $(if ($w.Count) { $w -join '.' } else { '0' }) + '-I:' + $(if ($i.Count) { $i -join '.' } else { '0' })
+    $codeLine = 'SCC75-E:' + $(if ($e.Count) { $e -join '.' } else { '0' }) + '-W:' + $(if ($w.Count) { $w -join '.' } else { '0' }) + '-I:' + $(if ($i.Count) { $i -join '.' } else { '0' })
     $verdict = Diag-Verdict $hits
     $sb = New-Object Text.StringBuilder
     function L([string]$t) { [void]$sb.AppendLine($t) }

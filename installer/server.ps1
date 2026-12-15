@@ -1,4 +1,4 @@
-﻿# 특수학급 비상호출 중계 서버 v7.4 (Windows 기본 PowerShell 사용, 별도 설치 없음)
+﻿# 특수학급 비상호출 중계 서버 v7.5 (Windows 기본 PowerShell 사용, 별도 설치 없음)
 # 학교 내부망(10., 192.168., 172.16~31.)에서 온 요청만 받습니다.
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -207,6 +207,41 @@ function Member-View($s) {
     return @{ members = $list; links = $mine }
 }
 
+# v7.5: 학교별 「들어와 있는 사람 목록」을 한 번 만들어 두고 다시 씀(휴대폰 수십 대가 1.5초마다 물어도 서버가 버티도록)
+#  - 입장·나가기·반 연결이 바뀌면 바로 다시 만들고, 연결됨 표시는 5초마다 확인
+#  - 휴대폰은 자기가 가진 목록 판(mv)을 보내고, 판이 같으면 목록을 다시 받지 않음
+$SchoolView = @{}
+$script:ViewVer = 0
+function Mark-Dirty([string]$code) { if ($code -and $SchoolView.ContainsKey($code)) { $SchoolView.Remove($code) } }
+function School-View([string]$code) {
+    $now = Now-Ms
+    $v = $SchoolView[$code]
+    if ($v -and ($now - [long]$v.at) -lt 5000) { return $v }
+    $mem = New-Object System.Collections.ArrayList
+    $sb = New-Object Text.StringBuilder
+    foreach ($m in $Sessions.Values) {
+        if ($m.schoolCode -ne $code) { continue }
+        $age = $now - [long]$m.lastSeen
+        if ($age -gt $ListMs) { continue }
+        [void]$mem.Add($m)
+        [void]$sb.Append([string]$m.id).Append($(if ($age -le $OnlineMs) { '1' } else { '0' })).Append(',')
+    }
+    $key = $sb.ToString()
+    if ($v -and $v.key -eq $key) { $v.at = $now; return $v }
+    $ids = New-Object 'System.Collections.Generic.HashSet[string]'
+    $list = foreach ($m in $mem) {
+        [void]$ids.Add([string]$m.id)
+        @{ id = [string]$m.id; name = $m.name; role = $m.role; room = $m.room; device = $m.device; online = (($now - [long]$m.lastSeen) -le $OnlineMs) }
+    }
+    $list = @($list | Sort-Object { $_.room }, { $_.name })
+    $pairs = @($Links | Where-Object { $pp = $_.Split('|'); $ids.Contains($pp[0]) -and $ids.Contains($pp[1]) })
+    $script:ViewVer++
+    $json = ConvertTo-Json -InputObject @{ members = $list; pairs = $pairs } -Depth 4 -Compress
+    $v = @{ ver = [string]$script:ViewVer; json = $json; at = $now; key = $key }
+    $SchoolView[$code] = $v
+    return $v
+}
+
 # v7.2: 화면 파일을 시작할 때 미리 읽어 둠 → 서버가 켜진 채 폴더가 지워져도 새로 들어오는 사람에게 화면을 보여 줌
 $StaticCache = @{}
 try {
@@ -282,6 +317,7 @@ function Handle($ctx) {
         $s = @{ token = $token; id = (New-Id); schoolCode = $code; schoolName = [string]$school.name; name = $name; role = $role; room = $room;
             device = (Device-Kind (Clean $b.device 10) ([string]$req.UserAgent)); ip = $ip; joinedAt = $now; lastSeen = $now }
         $Sessions[$token] = $s
+        Mark-Dirty $code
         Save-Sessions
         SLog '입장' '완료' '' ($s.device + ' · ' + $s.role + ' · ' + $ip)
         Send-Json $res 200 $s
@@ -294,8 +330,8 @@ function Handle($ctx) {
         $s.lastSeen = Now-Ms; $s.ip = $ip
         $call = $Calls[$s.schoolCode]
         if ($call -and ((Now-Ms) - [long]$call.at) -gt $CallTtlMs) { $Calls.Remove($s.schoolCode); $call = $null }
-        $out = Member-View $s
-        $out.call = $null
+        $view = School-View $s.schoolCode
+        $callJson = 'null'
         if ($call) {
             # [우리반 제외] 호출은 보낸 사람과 같은 반(같은 교실 이름 또는 연결)인 기기에 아예 보내지 않음
             $skip = $false
@@ -305,9 +341,16 @@ function Handle($ctx) {
                 if ($sender) { $probe = $sender }
                 $skip = Same-Class $probe $s
             }
-            if (-not $skip) { $out.call = Public-Call $call }
+            if (-not $skip) {
+                # 호출 내용도 확인 수가 바뀔 때만 다시 만듦
+                if (-not $call.json -or $call.jsonN -ne $call.acked.Count) { $call.json = ConvertTo-Json -InputObject (Public-Call $call) -Compress; $call.jsonN = $call.acked.Count }
+                $callJson = $call.json
+            }
         }
-        Send-Json $res 200 $out
+        $body = '{"call":' + $callJson + ',"mv":"' + $view.ver + '"'
+        if ([string]$req.QueryString['mv'] -ne $view.ver) { $body += ',"view":' + $view.json }
+        $body += '}'
+        Send-Bytes $res 200 ([Text.Encoding]::UTF8.GetBytes($body)) 'application/json; charset=utf-8'
         return
     }
 
@@ -345,6 +388,7 @@ function Handle($ctx) {
         if (-not $t -or $t.schoolCode -ne $s.schoolCode -or $t.token -eq $s.token) { Send-Json $res 404 @{ error = '그 기기를 찾지 못했습니다. 다시 열어 주세요.' }; return }
         $k = Pair-Key ([string]$s.id) ([string]$t.id)
         if ([bool]$b.on) { [void]$Links.Add($k) } else { [void]$Links.Remove($k) }
+        Mark-Dirty $s.schoolCode
         Save-Links
         $out = Member-View $s; $out.ok = $true
         Send-Json $res 200 $out
@@ -358,6 +402,7 @@ function Handle($ctx) {
         if ($s) {
             $Sessions.Remove([string]$s.token)
             foreach ($k in @($Links)) { if ($k.Split('|') -contains [string]$s.id) { [void]$Links.Remove($k) } }
+            Mark-Dirty $s.schoolCode
             Save-Sessions; Save-Links
         }
         Send-Json $res 200 @{ ok = $true }
@@ -432,7 +477,7 @@ foreach ($n in $nets) {
 }
 
 Write-Host ''
-Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7.4, 학교 와이파이 전용) ==='
+Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7.5, 학교 와이파이 전용) ==='
 Write-Host '이 창을 닫으면 호출이 멈춥니다. 수업이 있는 동안 열어 두십시오.'
 Write-Host ''
 if ($schools.Count -eq 0) {

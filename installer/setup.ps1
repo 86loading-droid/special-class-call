@@ -1,4 +1,4 @@
-﻿# 특수학급 비상호출 설치 v7.4 (처음 설치와 다시 설치 모두 이 파일 하나로, 관리자 권한 필요)
+﻿# 특수학급 비상호출 설치 v7.5 (처음 설치와 다시 설치 모두 이 파일 하나로, 관리자 권한 필요)
 # 0) 이전 설치 정리  1) 학교망 접속 허용  2) 방화벽 허용(학교망 주소만)  3) 학교 이름(코드는 자동)  4) 바탕화면 바로가기
 # v7: 학교 와이파이(같은 학교망) 전용. 인터넷 중계·외부 접속 없음, 관리자 승인 없음
 $ErrorActionPreference = 'Continue'
@@ -6,9 +6,9 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SelfPath = $MyInvocation.MyCommand.Path
 $Port = 8080
 $RuleName = '특수학급 비상호출 8080'
-# v7.4: PowerShell이 시작됐다는 표시(시작 파일이 이 표시가 없으면 P03 진단 기록을 남김)
+# v7.5: PowerShell이 시작됐다는 표시(시작 파일이 이 표시가 없으면 P03 진단 기록을 남김)
 if ($env:SCC_RUNID -and $env:TEMP) { try { [IO.File]::WriteAllText((Join-Path $env:TEMP ('scc_run_' + $env:SCC_RUNID + '.txt')), 'setup') } catch {} }
-# v7.4: 진단 기록(진행 자동 저장, 실패 시 바탕화면에 진단 기록 파일)
+# v7.5: 진단 기록(진행 자동 저장, 실패 시 바탕화면에 진단 기록 파일)
 $DiagOk = $false
 $script:Fail = @()
 try { . (Join-Path $Root 'diag.ps1'); $DiagOk = $true } catch { Write-Host '진단 도구(diag.ps1)를 읽지 못했습니다. 압축을 다시 풀어 주세요.' }
@@ -72,7 +72,7 @@ trap {
 }
 
 Write-Host ''
-Write-Host '=== 특수학급 비상호출 설치 (v7.4, 학교 와이파이 전용) ==='
+Write-Host '=== 특수학급 비상호출 설치 (v7.5, 학교 와이파이 전용) ==='
 Write-Host ''
 
 # ---------- 0. 이전 설치 정리 ----------
@@ -186,7 +186,7 @@ Write-Host '문제가 생기면 [비상호출] 폴더의 진단하기.bat을 실
 Write-Host '이 [비상호출] 폴더를 지우면 [비상호출 시작]이 열리지 않습니다. 지웠다면 압축을 다시 풀고 설치하기.bat을 실행하세요(학교 코드·입장 기록은 그대로).'
 try { Start-Process -FilePath (Join-Path $Root '시작하기.bat') -WorkingDirectory $Root } catch {}
 Note-Step '5 서버 켜기' '서버 창 열기'
-# v7.4: 서버가 실제로 켜졌는지 확인하고, 안 켜졌으면 진단 기록 파일을 자동으로 남김
+# v7.5: 서버가 실제로 켜졌는지 확인하고, 안 켜졌으면 진단 기록 파일을 자동으로 남김
 $up = $false
 if ($DiagOk) {
     for ($k = 0; $k -lt 20 -and -not $up; $k++) { Start-Sleep -Milliseconds 750; if ((Diag-Http ('http://localhost:' + $Port + '/api/info')) -eq 200) { $up = $true } }

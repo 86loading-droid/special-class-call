@@ -1,5 +1,5 @@
 @echo off
-rem v7.4: 진단 기록. PowerShell이 실행조차 안 되면(학교 보안 정책) 이 bat이 직접 진단 기록(P03)을 바탕화면에 남김. CP949로 저장
+rem v7.5: 진단 기록. PowerShell이 실행조차 안 되면(학교 보안 정책) 이 bat이 직접 진단 기록(P03)을 바탕화면에 남김. CP949로 저장
 title 특수학급 비상호출 설치
 cd /d "%~dp0"
 set "SCC_RUNID=%RANDOM%%RANDOM%%RANDOM%"
@@ -10,9 +10,9 @@ set "SCC_OUT=%USERPROFILE%\Desktop"
 if not exist "%SCC_OUT%\" set "SCC_OUT=%~dp0"
 set "SCC_FILE=%SCC_OUT%\비상호출_진단기록_P03.txt"
 > "%SCC_FILE%" echo ===== 특수학급 비상호출 진단 기록 =====
->> "%SCC_FILE%" echo 만든 시각: %DATE% %TIME%   만든 곳: 설치(bat)   판: v7.4
+>> "%SCC_FILE%" echo 만든 시각: %DATE% %TIME%   만든 곳: 설치(bat)   판: v7.5
 >> "%SCC_FILE%" echo 까닭: PowerShell이 시작되지 않았습니다. 종료 코드 %SCC_EXIT%
->> "%SCC_FILE%" echo 진단 코드: SCC74-E:P03-W:0-I:0
+>> "%SCC_FILE%" echo 진단 코드: SCC75-E:P03-W:0-I:0
 >> "%SCC_FILE%" echo 판정: 컴퓨터 문제^(오류^) - P03 PowerShell이 실행되지 않음^(학교 보안 정책·백신이 막음^)
 >> "%SCC_FILE%" echo   ^(코드 첫 글자 P=컴퓨터 문제, N=전산망 문제, A=접속 문제^)
 >> "%SCC_FILE%" echo 조치: 정보부서에 PowerShell 스크립트 실행 예외를 요청하세요.

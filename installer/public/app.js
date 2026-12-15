@@ -45,10 +45,10 @@
     const d = diagLoad(), pad = (n) => String(n).padStart(2, "0");
     const fmt = (t) => { const x = new Date(t); return x.getFullYear() + "-" + pad(x.getMonth() + 1) + "-" + pad(x.getDate()) + " " + pad(x.getHours()) + ":" + pad(x.getMinutes()) + ":" + pad(x.getSeconds()); };
     const codes = [...new Set(d.recent.map((e) => e.code))];
-    const lines = ["===== 비상호출 휴대폰 진단 기록 (v7.4) =====", "만든 시각: " + fmt(Date.now()),
+    const lines = ["===== 비상호출 휴대폰 진단 기록 (v7.5) =====", "만든 시각: " + fmt(Date.now()),
       "기기: " + deviceKind() + " · 연 주소: " + location.protocol + "//" + location.host + " · 학교망 주소 여부: " + (ALLOWED ? "예" : "아니오"),
       "입장: " + (state.session ? state.session.schoolName + " · " + state.session.room + " · " + state.session.role : "입장 전"),
-      "진단 코드: SCC74-PH:" + (codes.length ? codes.join(".") : "0"),
+      "진단 코드: SCC75-PH:" + (codes.length ? codes.join(".") : "0"),
       "  (A=접속 문제. 이 기기에서 본 문제만 적힙니다. 컴퓨터·전산망 문제는 서버 컴퓨터의 진단하기.bat으로 확인)", "",
       "--- 최근 기록 ---"];
     if (!d.recent.length) lines.push("  없음");
@@ -147,6 +147,7 @@
       const r = await post("/api/link", { target: t.dataset.id, on: t.checked });
       if (!r.ok) throw new Error(r.data.error || r.status);
       renderMembers(r.data.members || state.members, r.data.links || []);
+      state.mv = "";
       log(t.checked ? "우리 반으로 연결했습니다" : "우리 반 연결을 풀었습니다");
     } catch (err) { t.checked = !t.checked; log("연결 실패: " + err.message); }
   });
@@ -188,13 +189,20 @@
         const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
         const timer = ac ? setTimeout(() => ac.abort(), 8000) : null;
         try {
-          const r = await fetch("/api/state?token=" + encodeURIComponent(state.session.token), { cache: "no-store", signal: ac ? ac.signal : undefined });
+          const r = await fetch("/api/state?token=" + encodeURIComponent(state.session.token) + "&mv=" + encodeURIComponent(state.mv || ""), { cache: "no-store", signal: ac ? ac.signal : undefined });
           if (r.status === 401) { addDiag("A05"); return forget("다시 입장해 주세요 · A05"); }
           if (r.status === 403) { addDiag("A02"); setStatus("학교망 밖 · A02 (휴대폰 데이터를 끄고 학교 와이파이에 연결)"); return; }
           const d = await r.json();
           setPending(false); setStatus(state.session.schoolName + " · 연결됨");
           diagUpload();
-          if (d.members) renderMembers(d.members, d.links);
+          // v7.5: 목록은 바뀌었을 때만 받음(view). 내 항목은 빼고, 연결 짝(pairs)에서 나와 이어진 사람만 고름
+          if (d.view) {
+            const me = String(state.session.id || "");
+            const members = (d.view.members || []).filter((m) => String(m.id) !== me);
+            const links = (d.view.pairs || []).map((p) => String(p).split("|")).filter((a) => a.includes(me)).map((a) => (a[0] === me ? a[1] : a[0]));
+            renderMembers(members, links);
+          }
+          if (d.mv) state.mv = d.mv;
           if (d.call) onCall(d.call);
         } catch (e) {
           if (e && e.name === "AbortError") { addDiag("A08"); setStatus("서버 응답이 늦음, 다시 시도 중 · A08"); }
