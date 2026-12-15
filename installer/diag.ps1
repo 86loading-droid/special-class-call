@@ -5,7 +5,7 @@
 #  3) 진단 기록 파일: 실패하면 자동으로, 또는 진단하기.bat으로 바탕화면에 「비상호출_진단기록_날짜.txt」를 만듦
 #     이 파일 하나만 보면 컴퓨터 문제·전산망 문제·접속 문제를 가를 수 있게 함
 
-$DiagVersion = '7.3'
+$DiagVersion = '7.4'
 $DiagPort = 8080
 
 function Diag-Dir {
@@ -38,6 +38,7 @@ $DiagCodes = [ordered]@{
     'P12' = @('컴퓨터', '오류', 'PowerShell 판이 너무 낮음', 'Windows 업데이트 또는 정보부서')
     'P13' = @('컴퓨터', '오류', '서버가 요청을 처리하다 오류가 남', '진단 기록 파일을 보내 주세요')
     'P14' = @('컴퓨터', '오류', '설치 중 예상하지 못한 오류', '진단 기록 파일을 보내 주세요')
+    'P15' = @('컴퓨터', '주의', '서버 응답이 느림(1.5초 넘음)', '서버 컴퓨터에서 무거운 프로그램을 끄기, 계속되면 다른 컴퓨터로 옮기기')
     'N01' = @('전산망', '오류', '학교망 주소가 하나도 없음(랜선·와이파이 연결 안 됨)', '랜선 또는 학교 와이파이 연결 확인')
     'N02' = @('전산망', '주의', '이 컴퓨터에 와이파이 주소가 없음(유선만 있음)', '휴대폰이 유선 주소로 못 들어오면 정보부서에 유선↔와이파이 통신 허용 요청')
     'N03' = @('전산망', '참고', '네트워크가 「공용」으로 잡혀 있음', '설치기가 모든 종류에 허용해 두었으므로 보통은 문제없음')
@@ -50,6 +51,8 @@ $DiagCodes = [ordered]@{
     'A04' = @('접속', '참고', '학교 코드가 맞지 않는 링크로 입장 시도', '새 QR·링크로 다시 입장')
     'A05' = @('접속', '참고', '입장 기록이 없어 다시 입장해야 했음', '다시 입장하면 됨')
     'A06' = @('접속', '주의', '인터넷 주소(https)나 학교망이 아닌 주소로 화면을 엶', '선생님께 받은 http://학교망 주소:8080 링크로 열기')
+    'A07' = @('접속', '참고', '응답 전에 상대 기기가 연결을 끊음(화면 닫기·새로고침·와이파이 끊김)', '가끔은 정상. 많으면(1분 수십 건) 와이파이 품질 확인')
+    'A08' = @('접속', '주의', '휴대폰이 8초 넘게 서버 응답을 받지 못함', '서버 컴퓨터 진단하기 실행(P15 확인), 와이파이 신호 확인')
 }
 
 function Diag-Now { (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') }
@@ -176,7 +179,7 @@ function Diag-Checks([string]$root) {
 
     # 접속(서버 진행 기록에서 최근 24시간 집계)
     $since = (Get-Date).AddHours(-24)
-    $cnt = @{ A02 = 0; A03 = 0; A04 = 0; A05 = 0; A06 = 0; P13 = 0 }
+    $cnt = @{ A02 = 0; A03 = 0; A04 = 0; A05 = 0; A06 = 0; A07 = 0; A08 = 0; P13 = 0; P15 = 0 }
     if ($script:DiagDirPath) {
         foreach ($fn in @('진행기록_이전.txt', '진행기록.txt')) {
             $f = Join-Path $script:DiagDirPath $fn
@@ -196,7 +199,10 @@ function Diag-Checks([string]$root) {
     Add-R 'A04' ($cnt.A04 -gt 0) ('최근 24시간 학교 코드 틀림 ' + $cnt.A04 + '건')
     Add-R 'A05' ($cnt.A05 -gt 0) ('최근 24시간 다시 입장 필요 ' + $cnt.A05 + '건')
     Add-R 'A06' ($cnt.A06 -gt 0) ('최근 24시간 학교망 밖 주소로 화면을 연 기록 ' + $cnt.A06 + '건')
+    Add-R 'A07' ($cnt.A07 -ge 100) ('최근 24시간 응답 전 연결 끊김 ' + $cnt.A07 + '건(100건 이상이면 표시)')
+    Add-R 'A08' ($cnt.A08 -gt 0) ('최근 24시간 휴대폰 응답 지연(8초 넘음) ' + $cnt.A08 + '건')
     Add-R 'P13' ($cnt.P13 -gt 0) ('최근 24시간 서버 처리 오류 ' + $cnt.P13 + '건')
+    Add-R 'P15' ($cnt.P15 -gt 0) ('최근 24시간 느린 응답 ' + $cnt.P15 + '건')
     return $script:__r
 }
 
@@ -224,7 +230,7 @@ function Diag-Report([string]$src, [string]$reason, [string]$root, [string[]]$ex
     foreach ($c in @($extraCodes)) { if ($c -and $hits -notcontains $c) { $hits += $c } }
     $hits = @($hits | Sort-Object { @($DiagCodes.Keys).IndexOf($_) })
     $e = @($hits | Where-Object { $DiagCodes[$_][1] -eq '오류' }); $w = @($hits | Where-Object { $DiagCodes[$_][1] -eq '주의' }); $i = @($hits | Where-Object { $DiagCodes[$_][1] -eq '참고' })
-    $codeLine = 'SCC73-E:' + $(if ($e.Count) { $e -join '.' } else { '0' }) + '-W:' + $(if ($w.Count) { $w -join '.' } else { '0' }) + '-I:' + $(if ($i.Count) { $i -join '.' } else { '0' })
+    $codeLine = 'SCC74-E:' + $(if ($e.Count) { $e -join '.' } else { '0' }) + '-W:' + $(if ($w.Count) { $w -join '.' } else { '0' }) + '-I:' + $(if ($i.Count) { $i -join '.' } else { '0' })
     $verdict = Diag-Verdict $hits
     $sb = New-Object Text.StringBuilder
     function L([string]$t) { [void]$sb.AppendLine($t) }

@@ -23,7 +23,7 @@
   // ---------- v7.3 진단 기록(이 기기) ----------
   // A02 학교망 밖 주소로 거부 / A03 서버에 닿지 않음 / A04 학교 코드 틀림 / A05 입장 기록 없음 / A06 학교망 주소가 아닌 곳에서 엶
   const DIAG_KEY = "scc-diag";
-  const DIAG_TEXT = { A02: "학교망 밖 주소(5G·LTE)로 접속해 거부됨", A03: "서버에 닿지 못함(다른 와이파이·기기끼리 차단·서버 꺼짐)", A04: "학교 코드가 맞지 않음", A05: "입장 기록이 없어 다시 입장", A06: "학교망 주소가 아닌 곳(인터넷 주소 등)에서 화면을 엶" };
+  const DIAG_TEXT = { A08: "서버 응답을 8초 넘게 받지 못함", A02: "학교망 밖 주소(5G·LTE)로 접속해 거부됨", A03: "서버에 닿지 못함(다른 와이파이·기기끼리 차단·서버 꺼짐)", A04: "학교 코드가 맞지 않음", A05: "입장 기록이 없어 다시 입장", A06: "학교망 주소가 아닌 곳(인터넷 주소 등)에서 화면을 엶" };
   function diagLoad() { try { return JSON.parse(localStorage.getItem(DIAG_KEY) || "null") || { recent: [], pending: [] }; } catch (e) { return { recent: [], pending: [] }; } }
   function diagSave(d) { try { localStorage.setItem(DIAG_KEY, JSON.stringify(d)); } catch (e) {} }
   function addDiag(code, msg) {
@@ -45,10 +45,10 @@
     const d = diagLoad(), pad = (n) => String(n).padStart(2, "0");
     const fmt = (t) => { const x = new Date(t); return x.getFullYear() + "-" + pad(x.getMonth() + 1) + "-" + pad(x.getDate()) + " " + pad(x.getHours()) + ":" + pad(x.getMinutes()) + ":" + pad(x.getSeconds()); };
     const codes = [...new Set(d.recent.map((e) => e.code))];
-    const lines = ["===== 비상호출 휴대폰 진단 기록 (v7.3) =====", "만든 시각: " + fmt(Date.now()),
+    const lines = ["===== 비상호출 휴대폰 진단 기록 (v7.4) =====", "만든 시각: " + fmt(Date.now()),
       "기기: " + deviceKind() + " · 연 주소: " + location.protocol + "//" + location.host + " · 학교망 주소 여부: " + (ALLOWED ? "예" : "아니오"),
       "입장: " + (state.session ? state.session.schoolName + " · " + state.session.room + " · " + state.session.role : "입장 전"),
-      "진단 코드: SCC73-PH:" + (codes.length ? codes.join(".") : "0"),
+      "진단 코드: SCC74-PH:" + (codes.length ? codes.join(".") : "0"),
       "  (A=접속 문제. 이 기기에서 본 문제만 적힙니다. 컴퓨터·전산망 문제는 서버 컴퓨터의 진단하기.bat으로 확인)", "",
       "--- 최근 기록 ---"];
     if (!d.recent.length) lines.push("  없음");
@@ -180,10 +180,15 @@
       return { mode: "local", ...r.data };
     },
     start() {
+      // v7.4: 앞 요청이 끝나기 전에는 새 요청을 보내지 않음(요청이 쌓여 서버가 느려지고 끊김이 늘어나는 것을 막음)
+      let inFlight = false;
       const poll = async () => {
-        if (!state.session) return;
+        if (!state.session || inFlight) return;
+        inFlight = true;
+        const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = ac ? setTimeout(() => ac.abort(), 8000) : null;
         try {
-          const r = await fetch("/api/state?token=" + encodeURIComponent(state.session.token), { cache: "no-store" });
+          const r = await fetch("/api/state?token=" + encodeURIComponent(state.session.token), { cache: "no-store", signal: ac ? ac.signal : undefined });
           if (r.status === 401) { addDiag("A05"); return forget("다시 입장해 주세요 · A05"); }
           if (r.status === 403) { addDiag("A02"); setStatus("학교망 밖 · A02 (휴대폰 데이터를 끄고 학교 와이파이에 연결)"); return; }
           const d = await r.json();
@@ -191,7 +196,10 @@
           diagUpload();
           if (d.members) renderMembers(d.members, d.links);
           if (d.call) onCall(d.call);
-        } catch (e) { addDiag("A03"); setStatus("연결 끊김, 다시 연결 중 · A03"); }
+        } catch (e) {
+          if (e && e.name === "AbortError") { addDiag("A08"); setStatus("서버 응답이 늦음, 다시 시도 중 · A08"); }
+          else { addDiag("A03"); setStatus("연결 끊김, 다시 연결 중 · A03"); }
+        } finally { if (timer) clearTimeout(timer); inFlight = false; }
       };
       poll(); state.pollTimer = setInterval(poll, POLL_MS);
     },

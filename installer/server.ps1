@@ -1,4 +1,4 @@
-﻿# 특수학급 비상호출 중계 서버 v7.3 (Windows 기본 PowerShell 사용, 별도 설치 없음)
+﻿# 특수학급 비상호출 중계 서버 v7.4 (Windows 기본 PowerShell 사용, 별도 설치 없음)
 # 학교 내부망(10., 192.168., 172.16~31.)에서 온 요청만 받습니다.
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -31,6 +31,22 @@ function Diag-Flush([bool]$force) {
     $DiagCount.Clear()
 }
 $script:BeatAt = 0
+$script:GoneMin = 0; $script:SlowMin = 0; $script:ErrMin = 0; $script:LastErrMsg = ''
+$script:ConsoleAt = 0
+# 화면에는 1분에 한 번만 요약해서 보여 줌(자세한 것은 진단 기록에)
+function Console-Summary {
+    $now = Now-Ms
+    if ($now -lt $script:ConsoleAt) { return }
+    $script:ConsoleAt = $now + 60000
+    if ($script:GoneMin -or $script:SlowMin -or $script:ErrMin) {
+        $parts = @()
+        if ($script:GoneMin) { $parts += ('응답 전에 끊긴 연결 ' + $script:GoneMin + '건(A07, 보통 문제없음)') }
+        if ($script:SlowMin) { $parts += ('느린 응답 ' + $script:SlowMin + '건(P15)') }
+        if ($script:ErrMin) { $parts += ('처리 오류 ' + $script:ErrMin + '건(P13: ' + $script:LastErrMsg + ')') }
+        Write-Host ((Get-Date).ToString('HH:mm') + ' 최근 1분: ' + ($parts -join ', ') + ' — 진단 기록에 남겼습니다')
+        $script:GoneMin = 0; $script:SlowMin = 0; $script:ErrMin = 0
+    }
+}
 # v7.2: 입장 기기·우리 반 연결은 프로그램 폴더 밖(모든 사용자 공용 폴더)에 저장
 #  → 바탕화면의 [비상호출] 폴더를 지우고 다시 설치해도 휴대폰이 다시 입장할 필요 없음
 function Test-Writable([string]$dir) {
@@ -125,13 +141,32 @@ function Is-Private([string]$ip) {
     return $false
 }
 
+# v7.4: 상대 기기가 응답을 받기 전에 연결을 끊은 경우(Windows 오류 64 「지정된 네트워크 이름을 더 이상 사용할 수 없습니다」)
+#  → 서버 오류가 아니므로 화면에 한 줄씩 찍지 않고 A07로 1분마다 묶어 기록
+function Is-ClientGone($ex) {
+    $e = $ex
+    while ($e) {
+        if ($e -is [Net.HttpListenerException] -or $e -is [IO.IOException] -or $e -is [Net.Sockets.SocketException] -or $e -is [ObjectDisposedException]) { return $true }
+        $e = $e.InnerException
+    }
+    return $false
+}
+$script:CurIp = ''; $script:CurPath = ''
 function Send-Bytes($res, [int]$status, [byte[]]$bytes, [string]$type) {
-    $res.StatusCode = $status
-    $res.ContentType = $type
-    $res.Headers['Cache-Control'] = 'no-cache'
-    $res.ContentLength64 = $bytes.Length
-    $res.OutputStream.Write($bytes, 0, $bytes.Length)
-    $res.OutputStream.Close()
+    try {
+        $res.StatusCode = $status
+        $res.ContentType = $type
+        $res.Headers['Cache-Control'] = 'no-cache'
+        $res.ContentLength64 = $bytes.Length
+        $res.OutputStream.Write($bytes, 0, $bytes.Length)
+        $res.OutputStream.Close()
+    } catch {
+        if (Is-ClientGone $_.Exception) {
+            Diag-Count 'A07' ($script:CurIp + ' ' + $script:CurPath) '응답 전에 상대 기기가 연결을 끊음'
+            $script:GoneMin++
+            try { $res.Abort() } catch {}
+        } else { throw }
+    }
 }
 
 function Send-Json($res, [int]$status, $obj) {
@@ -210,6 +245,7 @@ function Handle($ctx) {
     $req = $ctx.Request
     $res = $ctx.Response
     $ip = ([string]$req.RemoteEndPoint.Address.IPAddressToString) -replace '^::ffff:', ''
+    $script:CurIp = $ip; $script:CurPath = [string]$req.Url.AbsolutePath
     # 학교망(사설 주소) 밖에서 온 요청은 모두 거부. 외부 접속 통로는 없음(v7)
     if (-not (Is-Private $ip)) {
         Diag-Count 'A02' $ip '학교망 밖 주소 접속 거부'
@@ -336,7 +372,7 @@ function Handle($ctx) {
         foreach ($ev in @($b.events)) {
             if ($n -ge 50) { break }
             $c = Clean $ev.code 4
-            if ($c -in @('A03', 'A05', 'A06', 'A02')) { Diag-Count $c ('휴대폰 기록 · ' + $kind + ' · ' + $ip) (Clean $ev.msg 80); $n++ }
+            if ($c -in @('A03', 'A05', 'A06', 'A02', 'A08')) { Diag-Count $c ('휴대폰 기록 · ' + $kind + ' · ' + $ip) (Clean $ev.msg 80); $n++ }
         }
         Send-Json $res 200 @{ ok = $true; got = $n }
         return
@@ -396,7 +432,7 @@ foreach ($n in $nets) {
 }
 
 Write-Host ''
-Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7.3, 학교 와이파이 전용) ==='
+Write-Host '=== 비상호출 중계 서버가 시작되었습니다 (v7.4, 학교 와이파이 전용) ==='
 Write-Host '이 창을 닫으면 호출이 멈춥니다. 수업이 있는 동안 열어 두십시오.'
 Write-Host ''
 if ($schools.Count -eq 0) {
@@ -423,16 +459,28 @@ Write-Host ''
 while ($listener.IsListening) {
     try {
         $ctx = $listener.GetContext()
+        $t0 = Now-Ms
         Handle $ctx
+        $took = (Now-Ms) - $t0
+        if ($took -gt 1500) { Diag-Count 'P15' $script:CurPath ('서버 응답이 느림(' + $took + 'ms)'); $script:SlowMin++ }
         Diag-Flush $false
+        Console-Summary
         if ((Now-Ms) -gt $script:BeatAt) {
             $script:BeatAt = (Now-Ms) + 600000
             $on = @($Sessions.Values | Where-Object { ((Now-Ms) - [long]$_.lastSeen) -le $OnlineMs }).Count
             SStep '가동 중' ('연결 기기 ' + $on + '대 · 입장 기록 ' + $Sessions.Count + '대')
         }
     } catch {
-        Write-Host ('요청 처리 중 오류: ' + $_.Exception.Message)
-        SLog '요청 처리' '오류' 'P13' ($_.Exception.Message + ' @ ' + $_.InvocationInfo.ScriptLineNumber + '행')
-        try { Send-Json $ctx.Response 500 @{ error = '서버 오류가 났습니다.' } } catch {}
+        if (Is-ClientGone $_.Exception) {
+            Diag-Count 'A07' ($script:CurIp + ' ' + $script:CurPath) '응답 전에 상대 기기가 연결을 끊음'
+            $script:GoneMin++
+            try { $ctx.Response.Abort() } catch {}
+        } else {
+            $script:ErrMin++; $script:LastErrMsg = $_.Exception.Message
+            Diag-Count 'P13' ([string]$_.InvocationInfo.ScriptLineNumber + '행') $_.Exception.Message
+            try { Send-Json $ctx.Response 500 @{ error = '서버 오류가 났습니다.'; code = 'P13' } } catch {}
+        }
+        Diag-Flush $false
+        Console-Summary
     }
 }

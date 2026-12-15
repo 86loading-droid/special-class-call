@@ -1,10 +1,10 @@
-﻿# 특수학급 비상호출 진단하기 v7.3 — 관리자 권한 없이 실행, 바탕화면에 진단 기록 파일을 만듦
+﻿# 특수학급 비상호출 진단하기 v7.4 — 관리자 권한 없이 실행, 바탕화면에 진단 기록 파일을 만듦
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ($env:SCC_RUNID -and $env:TEMP) { try { [IO.File]::WriteAllText((Join-Path $env:TEMP ('scc_run_' + $env:SCC_RUNID + '.txt')), 'diagnose') } catch {} }
 . (Join-Path $Root 'diag.ps1')
 Write-Host ''
-Write-Host '=== 특수학급 비상호출 진단하기 (v7.3) ==='
+Write-Host '=== 특수학급 비상호출 진단하기 (v7.4) ==='
 Write-Host '컴퓨터·전산망·접속 상태를 점검합니다. 30초 정도 걸립니다...'
 Diag-Progress '진단' '진단 시작' '진행'
 $r = Diag-Report '진단하기' '진단하기.bat 실행' $Root @()
